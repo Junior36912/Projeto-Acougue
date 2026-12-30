@@ -29,16 +29,16 @@ quem for corrigir algo marca o item aqui.
 | Seção | 🔴 | 🟠 | 🟡 | 🔵 | Total | Corrigidos |
 |---|---|---|---|---|---|---|
 | 1. Funcionalidades quebradas (BUG) | 6 | 12 | 8 | 4 | 30 | 28 |
-| 2. Regras de negócio e integridade dos dados (NEG) | 3 | 4 | 5 | 0 | 12 | 10 |
-| 3. Segurança (SEC) | 2 | 3 | 4 | 3 | 12 | 8 |
-| 4. Banco de dados (DB) | 0 | 2 | 4 | 2 | 8 | 1 |
+| 2. Regras de negócio e integridade dos dados (NEG) | 3 | 4 | 5 | 0 | 12 | 11 |
+| 3. Segurança (SEC) | 2 | 3 | 4 | 3 | 12 | 9 |
+| 4. Banco de dados (DB) | 0 | 2 | 4 | 2 | 8 | 2 |
 | 5. Relatórios e PDF (REL) | 0 | 3 | 2 | 2 | 7 | 4 |
 | 6. Interface e templates (UI) | 0 | 1 | 7 | 2 | 10 | 3 |
 | 7. Desempenho (PERF) | 0 | 1 | 4 | 1 | 6 | 1 |
 | 8. Testes (TEST) | 1 | 3 | 1 | 1 | 6 | 4 |
 | 9. Infraestrutura, dependências e repositório (INF) | 0 | 2 | 2 | 2 | 6 | 1 |
 | 10. Qualidade de código (CODE) | 0 | 1 | 5 | 4 | 10 | 3 |
-| **Total** | **12** | **32** | **42** | **21** | **107** | **63** |
+| **Total** | **12** | **32** | **42** | **21** | **107** | **66** |
 
 Corrigidos por severidade: 🔴 12 de 12 · 🟠 30 de 32 · 🟡 16 de 42 · 🔵 5 de 21. Itens marcados com 🟨 estão parcialmente resolvidos.
 
@@ -70,7 +70,7 @@ Os pendentes estão divididos em **lotes pequenos**. Cada lote cabe numa sessão
 | Lote | Itens | Modelo | Sessão | Pedido sugerido |
 |---|---|---|---|---|
 | ~~1–3~~ | ~~Críticos e altos~~ | Opus 5.5 | — | ✅ feito em 26/09/2026 (commit `bbfe4db`) |
-| 4 | DB-01, NEG-08, SEC-07 | Sonnet 5 | Nova | "Corrija DB-01, NEG-08 e SEC-07 do PROBLEMAS_E_MELHORIAS.md, com testes" |
+| ~~4~~ | ~~DB-01, NEG-08, SEC-07~~ | Sonnet 5 | — | ✅ feito em 27/09/2026 (alterações não commitadas) |
 | 5 | DB-05, DB-03, DB-04 | Sonnet 5 | Nova | "Corrija DB-05, DB-03 e DB-04, com testes e migração com backup" |
 | 6 | SEC-09, SEC-10, CODE-07, BUG-22, BUG-23 | Sonnet 5 | Nova | "Corrija SEC-09, SEC-10, CODE-07, BUG-22 e BUG-23, com testes" |
 | 7 | INF-04, PERF-03, DB-06 | Sonnet 5 | Nova | "Corrija INF-04, PERF-03 e DB-06 (logs), com testes" |
@@ -304,9 +304,10 @@ Os pendentes estão divididos em **lotes pequenos**. Cada lote cabe numa sessão
   e migração dos dados existentes.
   ✅ **Corrigido em 26/09/2026 (lote 2).** Os valores agora são fixos (`dinheiro`, `debito`, `credito`, `pix`, `pagamento_prazo`) e ficam em `FORMAS_PAGAMENTO`. O servidor valida a forma e aceita os textos antigos, a migração 2 padronizou os dados e as telas mostram o nome legível (filtro `forma_pagamento`). *Testes:* `test_neg07_*`. O `CHECK` no banco continua pendente (DB-05).
 
-- [ ] **NEG-08** 🟡 — [app.py:639-704](app.py#L639-L704) — **A venda a prazo tem validação fraca.** O nome do cliente não é obrigatório
+- [x] **NEG-08** 🟡 — [app.py:639-704](app.py#L639-L704) — **A venda a prazo tem validação fraca.** O nome do cliente não é obrigatório
   no servidor, e aparece "None" na lista de clientes. O vencimento é comparado com hoje, não com a data da venda. A data da venda
   pode ser qualquer uma (*verificado:* uma venda retroativa de 2020 foi aceita). O CPF não é validado. Sem `metodo_pagamento`, dá 500 (`KeyError`).
+  ✅ **Corrigido em 27/09/2026 (lote 4).** Para venda a prazo, o nome do cliente passou a ser obrigatório no servidor (o `None` some da tabela "Contas a Receber" do PDF). O vencimento é comparado com a data da venda, não mais com hoje. A data da venda não pode ser no futuro nem anterior a 30 dias (constante `LIMITE_DIAS_RETROATIVOS_VENDA` em app.py), o que também bloqueia a venda retroativa de 2020. O CPF, quando informado, é validado pelo dígito verificador (`banco_dados.cpf_valido`). O `KeyError` sem `metodo_pagamento` já tinha sido corrigido no lote 1-3. *Testes:* `test_neg08_*` em `tests/test_lote4.py`.
 
 - [ ] **NEG-09** 🟡 — [banco_dados.py:1283](banco_dados.py#L1283) — **O recebimento do fiado não guarda histórico.** Não registra a data do pagamento,
   a forma, quem recebeu nem pagamentos parciais. *Melhoria:* tabela `pagamentos` ligada à venda.
@@ -357,8 +358,9 @@ Os pendentes estão divididos em **lotes pequenos**. Cada lote cabe numa sessão
   Hoje as chaves vêm do código; se um dia vierem de `request.form`, vira SQL injection. *Correção:* lista branca de colunas.
   ✅ **Corrigido em 26/09/2026 (lote 3).** `_clausula_set` (e uma checagem equivalente no `update_produto`) aceita só as colunas conhecidas de cada tabela e recusa o resto com `ValueError`. *Testes:* `test_sec06_*`.
 
-- [ ] **SEC-07** 🟡 — [app.py:131-133](app.py#L131-L133) — **O upload valida só a extensão, não o conteúdo.** *Correção:* abrir com Pillow
+- [x] **SEC-07** 🟡 — [app.py:131-133](app.py#L131-L133) — **O upload valida só a extensão, não o conteúdo.** *Correção:* abrir com Pillow
   (`Image.open().verify()`) e regravar a imagem (o que também reduz o tamanho, ver UI-04).
+  ✅ **Corrigido em 27/09/2026 (lote 4).** `_erro_na_foto` abre o arquivo com o Pillow e decodifica a imagem inteira antes de aceitar o upload; um arquivo com extensão `.jpg`/`.png` mas conteúdo qualquer é recusado. Em `_salvar_foto`, a imagem enviada é reaberta e regravada pelo Pillow (não é mais uma cópia crua dos bytes recebidos), o que também descarta qualquer coisa anexada depois dos dados da imagem (um polyglot). A redução de tamanho para exibição já tinha sido resolvida pelas miniaturas (UI-04); esta correção não redimensiona o arquivo original. *Testes:* `test_sec07_*` em `tests/test_lote4.py`.
 
 - [x] **SEC-08** 🟡 — [templates/vendas/nova.html:165-170](templates/vendas/nova.html#L165-L170) — **XSS no carrinho.** O HTML é montado com
   `innerHTML` a partir do nome do produto (via `textContent`, que decodifica as entidades). Um produto chamado
@@ -382,12 +384,13 @@ Os pendentes estão divididos em **lotes pequenos**. Cada lote cabe numa sessão
 
 ## 4. Banco de dados (DB)
 
-- [ ] **DB-01** 🟠 — [banco_dados.py:15-129](banco_dados.py#L15-L129), [gerador_pdf.py:30-38](gerador_pdf.py#L30-L38), [app.py:110](app.py#L110) — **Três fontes
+- [x] **DB-01** 🟠 — [banco_dados.py:15-129](banco_dados.py#L15-L129), [gerador_pdf.py:30-38](gerador_pdf.py#L30-L38), [app.py:110](app.py#L110) — **Três fontes
   de verdade para o banco, e todas relativas à pasta atual.** `DB_PATH` no ambiente, `'acougue.db'` fixo no gerador de PDF e
   `app.config['DATABASE']`, usado só no backup. Rodar o sistema a partir de outra pasta cria **um banco novo e vazio** sem avisar,
   e o PDF ignora o `DB_PATH`. *Correção:* uma única configuração, com caminho absoluto baseado na raiz do app;
   o PDF deve reutilizar `banco_dados.get_db_connection`.
   🟨 **Parcial (26/09/2026):** o PDF e o backup usam a mesma conexão do sistema (`DB_PATH`), mas o caminho padrão continua relativo à pasta atual.
+  ✅ **Corrigido em 27/09/2026 (lote 4).** O caminho padrão do banco (`banco_dados._caminho_banco`) agora é absoluto, ancorado na pasta do projeto (`os.path.dirname(os.path.abspath(__file__))`), não na pasta de onde o processo é iniciado. `app.config['DATABASE']` (a terceira fonte, já sem nenhum uso no código) foi removida. `DB_PATH` no ambiente continua tendo prioridade, para os testes e para quem quiser um caminho customizado. *Testes:* `test_db01_*` em `tests/test_lote4.py`.
 
 - [x] **DB-02** 🟠 — [banco_dados.py:140-234](banco_dados.py#L140-L234) — **Sem índices.** Criar em `vendas(data)`, `vendas(metodo_pagamento, status_pagamento)`,
   `venda_itens(venda_id)`, `venda_itens(produto_id)`, `logs(timestamp)`, `produtos(categoria)` e `produtos(nome)`.
@@ -647,6 +650,7 @@ Registrado para quem for migrar ou limpar os dados:
 | 26/09/2026 | `cb51f21` + alterações não commitadas | **Correção dos 12 críticos** (BUG-01 a BUG-06, NEG-01 a NEG-03, SEC-01, SEC-02, TEST-01) e de 11 itens vizinhos que estavam nas mesmas linhas (BUG-09 a BUG-13, BUG-25, BUG-27, SEC-08, TEST-03, TEST-04, UI-10). Mais 4 itens parciais: NEG-04, NEG-06, CODE-01 e PERF-05. Novo item: BUG-28. |
 | 26/09/2026 | `cb51f21` + alterações não commitadas | **Lote 2:** BUG-07, BUG-08, NEG-07, REL-03, SEC-05, BUG-14, NEG-12, SEC-03, REL-02, NEG-05, NEG-06, BUG-19, UI-01 e PERF-01, mais os vizinhos BUG-15, BUG-16, BUG-18, BUG-21, BUG-24, BUG-28, NEG-04 (restante) e SEC-11. Também CODE-04. Parciais: DB-01, NEG-09, REL-05, SEC-09, UI-07, UI-08 e UI-09. Novo item: BUG-29 (corrigido). |
 | 26/09/2026 | `cb51f21` + alterações não commitadas | **Lote 3:** BUG-17, BUG-20, BUG-26, NEG-10, NEG-11, REL-01, REL-07, SEC-04, SEC-06, INF-01, UI-04, DB-02, CODE-01, CODE-03 e TEST-02. Parciais: UI-05, PERF-02, TEST-05 e TEST-06. Novo item: BUG-30 (corrigido). |
+| 27/09/2026 | `239b80a` + alterações não commitadas | **Lote 4:** DB-01, NEG-08 e SEC-07. Testes novos em `tests/test_lote4.py`, confirmados falhando no código anterior (`git archive HEAD`) e passando depois da correção; suíte completa (`pytest tests/`) rodada sem alterar `acougue.db` nem criar arquivos no repositório. |
 
 ### Detalhes da correção de 26/09/2026
 

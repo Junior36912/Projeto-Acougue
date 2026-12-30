@@ -112,6 +112,8 @@
                             name="data_venda"
                             class="form-control"
                             value="{{ current_date }}"
+                            min="{{ data_minima_venda }}"
+                            max="{{ current_date }}"
                             required>
                     </div>
 
@@ -210,6 +212,11 @@ document.addEventListener('DOMContentLoaded', () => {
         fiadoDiv.style.display = e.target.value === 'pagamento_prazo' ? 'block' : 'none';
     });
 
+    // O vencimento não pode ser antes da própria data da venda (ver NEG-08)
+    document.getElementById('data_venda').addEventListener('change', function(e) {
+        document.getElementById('data_vencimento').min = e.target.value;
+    });
+
     form.addEventListener('submit', async e => {
         e.preventDefault();
 
@@ -219,15 +226,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Validação para pagamento a prazo
         if (metodoPagamento === 'pagamento_prazo') {
+            if (!form.nome_cliente.value.trim()) {
+                return alert('Informe o nome do cliente para venda a prazo!');
+            }
             if (!dataVencimento) {
                 return alert('Informe a data de vencimento para vendas fiado!');
             }
-            const hoje = new Date();
-            const vencimento = new Date(dataVencimento);
-            vencimento.setHours(23, 59, 59);
-
-            if (vencimento < hoje) {
-                return alert('Data de vencimento não pode ser anterior à data atual!');
+            if (new Date(dataVencimento) < new Date(dataVenda)) {
+                return alert('Data de vencimento não pode ser anterior à data da venda!');
             }
         }
 

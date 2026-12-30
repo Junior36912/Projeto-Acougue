@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 from flask import Flask
+from PIL import Image
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash
 
@@ -62,11 +63,12 @@ def contar(tabela):
 
 
 def imagem_png():
-    # PNG mínimo válido (1x1)
-    return io.BytesIO(bytes.fromhex(
-        '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
-        '1f15c4890000000d49444154789c6300010000000500010d0a2db40000'
-        '000049454e44ae426082'))
+    """PNG 1x1 de verdade, gerado pelo Pillow (SEC-07 decodifica a imagem enviada,
+    então o teste precisa de bytes que sejam mesmo uma imagem válida)."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (1, 1), color=(200, 30, 30)).save(buffer, format='PNG')
+    buffer.seek(0)
+    return buffer
 
 
 def formulario_produto(**campos):

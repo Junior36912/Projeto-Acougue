@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import re
 import math
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -9,10 +10,15 @@ import logging
 from flask import current_app
 from werkzeug.security import generate_password_hash
 from werkzeug.utils import secure_filename
+from PIL import Image
 
 from imagens import gerar_miniatura, remover_miniatura
 
-DB_PATH = os.environ.get('DB_PATH', 'acougue.db')
+# Caminho padrão ancorado na pasta do projeto, não na pasta de onde o processo
+# é iniciado: rodar o sistema (ou o agendador de tarefas) de outra pasta não
+# deve criar um banco novo e vazio (ver DB-01).
+_PASTA_BASE = os.path.dirname(os.path.abspath(__file__))
+_DB_PADRAO = os.path.join(_PASTA_BASE, 'acougue.db')
 
 # Versão do esquema gravada em PRAGMA user_version. Ao mudar o esquema,
 # incremente e acrescente o passo correspondente em _migrar().
@@ -98,6 +104,21 @@ def normalizar_forma_pagamento(valor):
     return _FORMAS_PAGAMENTO_ANTIGAS.get(chave)
 
 
+def cpf_valido(cpf):
+    """True se cpf (com ou sem pontuação) tiver os dois dígitos verificadores corretos."""
+    digitos = re.sub(r'\D', '', str(cpf or ''))
+    if len(digitos) != 11 or digitos == digitos[0] * 11:
+        return False
+
+    def digito_verificador(parte):
+        soma = sum(int(d) * peso for d, peso in zip(parte, range(len(parte) + 1, 1, -1)))
+        resto = (soma * 10) % 11
+        return resto if resto < 10 else 0
+
+    return (digito_verificador(digitos[:9]) == int(digitos[9]) and
+            digito_verificador(digitos[:10]) == int(digitos[10]))
+
+
 def agora_texto():
     """Data e hora locais no formato gravado no banco."""
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -119,7 +140,7 @@ def ler_data_hora(valor):
 
 
 def _caminho_banco():
-    return os.environ.get('DB_PATH', 'acougue.db')
+    return os.environ.get('DB_PATH', _DB_PADRAO)
 
 
 @contextmanager
@@ -1084,13 +1105,25 @@ def inserir_produto(form: dict, foto):
 
 def _salvar_foto(foto):
     """Grava o upload na pasta de fotos e retorna só o nome do arquivo
-    (a URL é montada nos templates com o prefixo uploads/produtos/)."""
+    (a URL é montada nos templates com o prefixo uploads/produtos/).
+    A imagem é reaberta e regravada pelo Pillow em vez de copiar o arquivo
+    enviado como veio: assim o que fica em disco é sempre a imagem decodificada,
+    nunca os bytes originais (que já foram validados em app._erro_na_foto, mas
+    regravar fecha a porta para qualquer coisa anexada depois dos dados da
+    imagem, como um polyglot)."""
     if not foto or not foto.filename:
         return None
     filename = secure_filename(f"{datetime.now().timestamp()}_{foto.filename}")
     upload_folder = current_app.config['UPLOAD_FOLDER']
     os.makedirs(upload_folder, exist_ok=True)
-    foto.save(os.path.join(upload_folder, filename))
+    foto.stream.seek(0)
+    with Image.open(foto.stream) as imagem:
+        formato = imagem.format
+        if formato == 'JPEG' and imagem.mode != 'RGB':
+            imagem = imagem.convert('RGB')
+        elif formato == 'PNG' and imagem.mode not in ('RGB', 'RGBA'):
+            imagem = imagem.convert('RGBA')
+        imagem.save(os.path.join(upload_folder, filename), format=formato)
     gerar_miniatura(upload_folder, filename)
     return filename
 

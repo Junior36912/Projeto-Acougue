@@ -16,6 +16,7 @@ from flask import (
     session, abort, send_file, flash
 )
 from werkzeug.security import check_password_hash
+from PIL import Image, UnidentifiedImageError
 
 from app_logging import registrar_log
 from banco_dados import (
@@ -49,6 +50,7 @@ from banco_dados import (
     listar_acoes_logs,
     FORMAS_PAGAMENTO,
     normalizar_forma_pagamento,
+    cpf_valido,
     ler_data_hora,
     registrar_falha_login,
     tempo_bloqueio_login,
@@ -107,7 +109,6 @@ class Config:
     SECRET_KEY = carregar_secret_key(app.instance_path)
     UPLOAD_FOLDER = os.path.join(app.root_path, 'static', 'uploads', 'produtos')
     BACKUP_FOLDER = os.path.join(app.root_path, 'backups')
-    DATABASE = 'acougue.db'
     ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png'}
     MAX_FILE_SIZE_MB = 2
     MAX_CONTENT_LENGTH = 3 * 1024 * 1024
@@ -434,7 +435,10 @@ def listar_produtos():
                          categoria=categoria)
 
 def _erro_na_foto(foto):
-    """Mensagem de erro se a foto enviada for inválida; None se estiver ok ou não houver foto."""
+    """Mensagem de erro se a foto enviada for inválida; None se estiver ok ou não houver foto.
+    A extensão sozinha não garante nada (um arquivo malicioso pode se chamar
+    "foto.jpg"): o conteúdo é aberto com o Pillow para confirmar que é mesmo
+    uma imagem JPEG ou PNG antes de aceitar o upload."""
     if not foto or foto.filename == '':
         return None
     if not allowed_file(foto.filename):
@@ -444,6 +448,16 @@ def _erro_na_foto(foto):
     foto.stream.seek(0)
     if tamanho > app.config['MAX_FILE_SIZE_MB'] * 1024 * 1024:
         return f"Arquivo muito grande! Tamanho máximo: {app.config['MAX_FILE_SIZE_MB']}MB"
+    try:
+        with Image.open(foto.stream) as imagem:
+            formato = imagem.format
+            imagem.load()
+    except (UnidentifiedImageError, OSError):
+        return "O arquivo enviado não é uma imagem válida."
+    finally:
+        foto.stream.seek(0)
+    if formato not in ('JPEG', 'PNG'):
+        return "Apenas arquivos JPG, JPEG e PNG são permitidos!"
     return None
 
 
@@ -636,6 +650,10 @@ def excluir_fornecedor(id):
 
 # Gestão de Vendas
 
+# Limite de quanto uma venda pode ser lançada com data retroativa: cobre um
+# esquecimento recente, mas recusa uma data qualquer do passado (ver NEG-08).
+LIMITE_DIAS_RETROATIVOS_VENDA = 30
+
 @app.route('/vendas/nova', methods=['GET', 'POST'])
 @login_required
 def nova_venda():
@@ -664,18 +682,30 @@ def nova_venda():
         except ValueError:
             return jsonify({'success': False, 'error': 'Formato de data inválido (use AAAA-MM-DD)'}), 400
 
+        hoje = datetime.today().date()
+        if data_venda > hoje:
+            return jsonify({'success': False, 'error': 'Data da venda não pode ser no futuro'}), 400
+        if data_venda < hoje - timedelta(days=LIMITE_DIAS_RETROATIVOS_VENDA):
+            return jsonify({'success': False, 'error':
+                            f'Data da venda não pode ser anterior a {LIMITE_DIAS_RETROATIVOS_VENDA} dias'}), 400
+
+        cliente_cpf = data.get('cpf')
+        cliente_nome = (data.get('nome_cliente') or '').strip() or None
+
         if metodo_pagamento == 'pagamento_prazo':
+            if not cliente_nome:
+                return jsonify({'success': False, 'error': 'Informe o nome do cliente para venda a prazo'}), 400
             if not data_vencimento:
                 return jsonify({'success': False, 'error': 'Data de vencimento obrigatória'}), 400
             try:
                 vencimento = datetime.strptime(str(data_vencimento), '%Y-%m-%d').date()
             except ValueError:
                 return jsonify({'success': False, 'error': 'Formato de data de vencimento inválido (use AAAA-MM-DD)'}), 400
-            if vencimento < datetime.today().date():
-                return jsonify({'success': False, 'error': 'Data de vencimento inválida'}), 400
+            if vencimento < data_venda:
+                return jsonify({'success': False, 'error': 'Data de vencimento não pode ser anterior à data da venda'}), 400
+            if cliente_cpf and not cpf_valido(cliente_cpf):
+                return jsonify({'success': False, 'error': 'CPF inválido'}), 400
 
-        cliente_cpf = data.get('cpf')
-        cliente_nome = data.get('nome_cliente')
         status_pagamento = 'pendente' if metodo_pagamento == 'pagamento_prazo' else 'pago'
 
         agora = datetime.now()
@@ -706,7 +736,9 @@ def nova_venda():
     # GET: Adicionar data atual como padrão
     produtos = listar_produtos_simples()
     current_date = datetime.now().strftime('%Y-%m-%d')
+    data_minima_venda = (datetime.now() - timedelta(days=LIMITE_DIAS_RETROATIVOS_VENDA)).strftime('%Y-%m-%d')
     return render_template('vendas/nova.html', produtos=produtos, current_date=current_date,
+                           data_minima_venda=data_minima_venda,
                            formas_pagamento=FORMAS_PAGAMENTO)
 
 
